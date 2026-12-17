@@ -1,0 +1,108 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --font-noto-kr: "Noto Sans KR";
+  --font-noto-jp: "Noto Sans JP";
+  --font-noto-sc: "Noto Sans SC";
+  --bg-canvas: #F8FAFC;
+  --bg-surface: #FFFFFF;
+  --border-subtle: #E2E8F0;
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --brand-primary: #2563EB;
+  --brand-shadow: #1D4ED8;
+  --state-success: #16A34A;
+  --state-danger: #DC2626;
+  --state-warning: #D97706;
+  --accent-ja: #E11D48;
+  --accent-en: #2563EB;
+  --accent-de: #D97706;
+  --accent-fr: #4F46E5;
+  --accent-zh: #DC2626;
+  --accent-ko: #0284C7;
+}
+
+.dark {
+  --bg-canvas: #0F172A;
+  --bg-surface: #1E293B;
+  --border-subtle: #334155;
+  --text-primary: #F8FAFC;
+  --text-secondary: #94A3B8;
+  --brand-primary: #3B82F6;
+  --brand-shadow: #1E40AF;
+  --state-success: #22C55E;
+  --state-danger: #EF4444;
+  --state-warning: #F59E0B;
+}
+
+@theme inline {
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, monospace;
+  --font-korean: var(--font-noto-kr), var(--font-jakarta), sans-serif;
+  --font-japanese: var(--font-noto-jp), var(--font-jakarta), sans-serif;
+  --font-chinese: var(--font-noto-sc), var(--font-jakarta), sans-serif;
+}
+
+/* Lenis Smooth Scroll Base Styles */
+html.lenis,
+html.lenis body {
+  height: auto;
+}
+
+.lenis.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+
+.lenis.lenis-smooth [data-lenis-prevent] {
+  overscroll-behavior: contain;
+}
+
+.lenis.lenis-stopped {
+  overflow: hidden;
+}
+
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+.font-korean {
+  font-family: var(--font-noto-kr), var(--font-jakarta), sans-serif;
+  line-height: 1.5;
+}
+
+.font-japanese {
+  font-family: var(--font-noto-jp), var(--font-jakarta), sans-serif;
+  line-height: 1.55;
+}
+
+.font-chinese {
+  font-family: var(--font-noto-sc), var(--font-jakarta), sans-serif;
+  line-height: 1.55;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle daylight & midnight aurora mesh for FarrelTalk hero */
+.farreltalk-hero-mesh {
+  background-image:
+    radial-gradient(at 15% 15%, rgba(2, 132, 199, 0.14) 0px, transparent 52%),
+    radial-gradient(at 85% 10%, rgba(37, 99, 235, 0.12) 0px, transparent 48%),
+    radial-gradient(at 78% 72%, rgba(225, 29, 72, 0.08) 0px, transparent 45%),
+    radial-gradient(at 18% 82%, rgba(16, 185, 129, 0.08) 0px, transparent 45%);
+}
+
+.dark .farreltalk-hero-mesh {
+  background-image:
+    radial-gradient(at 15% 15%, rgba(56, 189, 248, 0.16) 0px, transparent 52%),
+    radial-gradient(at 85% 10%, rgba(59, 130, 246, 0.15) 0px, transparent 48%),
+    radial-gradient(at 78% 72%, rgba(244, 63, 94, 0.1) 0px, transparent 45%),
+    radial-gradient(at 18% 82%, rgba(16, 185, 129, 0.08) 0px, transparent 45%);
+}
