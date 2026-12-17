@@ -17,6 +17,7 @@ import {
   Exam,
   Fire,
   FirstAidKit,
+  GearSix,
   Gift,
   Globe,
   Lightning,
@@ -210,6 +211,7 @@ export function AppShell({
     { href: "/quests", label: "Misi & Peti", icon: Target },
     { href: "/leaderboard", label: "Peringkat", icon: Trophy },
     { href: "/courses", label: "Semua Bahasa", icon: Globe },
+    { href: "/settings", label: "Pengaturan", icon: GearSix },
   ];
 
   const mobileTabs = [
@@ -543,6 +545,14 @@ export function AppShell({
                     </div>
                     <div className="mt-2 space-y-1">
                       <Link
+                        href="/settings"
+                        prefetch={true}
+                        onClick={() => setProfileOpen(false)}
+                        className="block rounded-xl px-2.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        Pengaturan Belajar
+                      </Link>
+                      <Link
                         href="/onboarding"
                         onClick={() => setProfileOpen(false)}
                         className="block rounded-xl px-2.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
@@ -631,6 +641,7 @@ export function AppShell({
                   { href: "/quests", label: "Misi & Peti", icon: Gift },
                   { href: "/leaderboard", label: "Peringkat", icon: Trophy },
                   { href: "/courses", label: "Semua Bahasa", icon: Globe },
+                  { href: "/settings", label: "Pengaturan", icon: GearSix },
                 ].map((item) => {
                   const Icon = item.icon;
                   return (

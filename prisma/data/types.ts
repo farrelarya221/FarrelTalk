@@ -20,6 +20,9 @@ export interface FlashcardSeedItem {
   meaning: string;
   exampleSentence: string;
   exampleMeaning: string;
+  topic?: string;
+  pos?: string;
+  metaJson?: Record<string, unknown>;
 }
 
 export interface GrammarSeedItem {

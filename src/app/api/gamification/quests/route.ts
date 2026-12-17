@@ -24,6 +24,35 @@ export async function GET() {
           : Promise.resolve([]),
       ]);
 
+    const fallbackQuests = [
+      {
+        id: "preview-complete-2-lessons",
+        code: "COMPLETE_2_LESSONS",
+        title: "Selesaikan 2 Pelajaran Hari Ini",
+        targetValue: 2,
+        xpReward: 40,
+        gemsReward: 15,
+      },
+      {
+        id: "preview-review-15-srs",
+        code: "REVIEW_15_SRS",
+        title: "Ulas 15 Kartu Flashcard SRS",
+        targetValue: 15,
+        xpReward: 35,
+        gemsReward: 10,
+      },
+      {
+        id: "preview-earn-50-xp",
+        code: "EARN_50_XP",
+        title: "Kumpulkan 50 XP Hari Ini",
+        targetValue: 50,
+        xpReward: 50,
+        gemsReward: 20,
+      },
+    ];
+
+    const effectiveQuests = quests.length > 0 ? quests : fallbackQuests;
+
     const progMap = new Map(userProgress.map((p) => [p.questId, p]));
     const achMap = new Map(
       userAchievements.map((ua) => [ua.achievementId, ua.unlockedAt])
@@ -38,7 +67,7 @@ export async function GET() {
         xpTotal: user?.xpTotal ?? 0,
         gems: user?.gems ?? 20,
       },
-      quests: quests.map((q) => {
+      quests: effectiveQuests.map((q) => {
         const p = progMap.get(q.id);
         const currentValue = p?.currentValue ?? 0;
         const isCompleted = currentValue >= q.targetValue;

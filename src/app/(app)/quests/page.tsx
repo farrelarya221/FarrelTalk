@@ -272,10 +272,43 @@ export default function QuestsPage() {
 
       {/* 3 Misi Harian dengan QuestChestIllustration */}
       <div className="space-y-3 rounded-3xl border-2 border-slate-200/90 bg-white p-5 shadow-[0_4px_0_0_#E2E8F0] dark:border-slate-800 dark:bg-slate-900">
-        <h2 className="text-lg font-black text-slate-900 dark:text-white">
-          Misi Hari Ini ({data?.dateKey})
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-black text-slate-900 dark:text-white">
+            Misi Hari Ini ({(data?.quests ?? []).length})
+          </h2>
+          {data?.dateKey && (
+            <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-mono text-[11px] font-bold text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+              {data.dateKey} · Reset 00:00 WIB
+            </span>
+          )}
+        </div>
 
+        {(data?.quests ?? []).length === 0 ? (
+          <div className="rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50 p-6 text-center dark:border-slate-700 dark:bg-slate-800/60">
+            <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
+              Misi harian siap aktif begitu kamu mulai sesi belajar hari ini.
+            </p>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              {data?.isGuest
+                ? "Di Mode Tamu, kamu tetap bisa belajar bebas dan daftar gratis kapan saja untuk mengklaim peti XP & Gems."
+                : "Selesaikan pelajaran di Kurikulum atau ulas kartu SRS untuk mengisi progres misi."}
+            </p>
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              <Link href="/curriculum" prefetch={true}>
+                <Button3D variant="blue" size="xs">
+                  Mulai Belajar di Kurikulum
+                </Button3D>
+              </Link>
+              {data?.isGuest && (
+                <Link href="/register" prefetch={true}>
+                  <Button3D variant="white" size="xs">
+                    Daftar Gratis
+                  </Button3D>
+                </Link>
+              )}
+            </div>
+          </div>
+        ) : (
         <div className="space-y-3">
           {(data?.quests ?? []).map((q) => {
             const pct = Math.min(
@@ -333,6 +366,12 @@ export default function QuestsPage() {
                     >
                       {claimingId === q.id ? "Membuka..." : "Buka Peti Hadiah"}
                     </Button3D>
+                  ) : data?.isGuest ? (
+                    <Link href="/register" prefetch={true}>
+                      <Button3D variant="white" size="xs">
+                        Daftar untuk Klaim
+                      </Button3D>
+                    </Link>
                   ) : (
                     <span className="inline-flex items-center gap-1.5 rounded-xl bg-slate-200 px-3.5 py-2 text-xs font-bold text-slate-600 dark:bg-slate-700 dark:text-slate-300">
                       Belum Selesai
@@ -343,6 +382,7 @@ export default function QuestsPage() {
             );
           })}
         </div>
+        )}
       </div>
 
       {/* Lencana Pencapaian */}

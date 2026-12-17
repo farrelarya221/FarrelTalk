@@ -1,4 +1,4 @@
-const CACHE_NAME = "farreltalk-static-v1";
+const CACHE_NAME = "farreltalk-static-v3";
 const PRECACHE_ASSETS = ["/", "/favicon.svg", "/icons/icon-192.png"];
 
 self.addEventListener("install", (event) => {

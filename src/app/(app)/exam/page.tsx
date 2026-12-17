@@ -35,10 +35,12 @@ interface ExamLevelSummary {
 export default function ExamCenterPage() {
   const [selectedLang, setSelectedLang] = useState("ko");
 
-  const { data, isLoading } = useQuery<{
+  const { data, isLoading, isFetching } = useQuery<{
+    languageCode?: string;
     levels: ExamLevelSummary[];
   }>({
     queryKey: ["curriculum", selectedLang],
+    placeholderData: undefined,
     queryFn: async () => {
       const res = await fetch(`/api/curriculum?lang=${selectedLang}`);
       const json = await res.json();
@@ -47,6 +49,7 @@ export default function ExamCenterPage() {
   });
 
   const lang = getLanguageConfig(selectedLang);
+  const isSwitchingLang = isLoading || (isFetching && !data);
   const levels = data?.levels ?? [];
 
   return (
@@ -92,7 +95,7 @@ export default function ExamCenterPage() {
         ))}
       </div>
 
-      {isLoading ? (
+      {isSwitchingLang ? (
         <div className="grid gap-4 md:grid-cols-2">
           <Skeleton className="h-48 w-full" />
           <Skeleton className="h-48 w-full" />
@@ -105,7 +108,12 @@ export default function ExamCenterPage() {
             return (
               <div
                 key={lvl.id}
-                className="flex flex-col justify-between rounded-3xl border-2 border-slate-200/90 bg-white p-5 shadow-[0_4px_0_0_#E2E8F0] dark:border-slate-800 dark:bg-slate-900"
+                className={cn(
+                  "flex flex-col justify-between rounded-3xl border-2 p-5 shadow-[0_4px_0_0_#E2E8F0] dark:bg-slate-900",
+                  hasQuestions
+                    ? "border-slate-200/90 bg-white dark:border-slate-800"
+                    : "border-dashed border-slate-200 bg-slate-50/80 opacity-85 dark:border-slate-800"
+                )}
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">
@@ -117,9 +125,15 @@ export default function ExamCenterPage() {
                     >
                       {lvl.code.replace(/_/g, " ")}
                     </span>
-                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-700">
-                      <ShieldCheck size={13} weight="fill" /> 100% Gratis
-                    </span>
+                    {hasQuestions ? (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-700">
+                        <ShieldCheck size={13} weight="fill" /> 100% Gratis ({lvl.examQuestionCount} Soal)
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                        Segera Hadir
+                      </span>
+                    )}
                   </div>
 
                   <h2 className="mt-3 text-lg font-black text-slate-900 dark:text-white">

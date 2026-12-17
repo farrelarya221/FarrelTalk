@@ -72,6 +72,7 @@ model User {
   placementAttempts PlacementAttempt[]
   bookmarks         UserBookmark[]
   pushSubscriptions PushSubscription[]
+  customFlashcards  Flashcard[]
 
   @@index([xpTotal(sort: Desc)])
 }
@@ -237,13 +238,20 @@ model Flashcard {
   exampleSentence   String?
   exampleMeaning    String?
   audioUrl          String?
+  topic             String? // Tema kosakata terpadu (opsional / nullable)
+  pos               String? // Kelas kata: noun, verb, adjective, phrase, dll.
+  metaJson          Json?   // Metadata khusus per bahasa (article/plural, furigana, measureWord, dictForm/politeForm, irregular)
+  ownerId           String? // Null = kosakata resmi; terisi = Custom Vocab milik user
 
   language Language      @relation(fields: [languageCode], references: [code], onDelete: Cascade)
   lesson   Lesson?       @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+  owner    User?         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   srsCards UserSrsCard[]
 
   @@unique([languageCode, front])
   @@index([languageCode, levelCode])
+  @@index([languageCode, topic])
+  @@index([ownerId, languageCode])
 }
 
 model UserSrsCard {

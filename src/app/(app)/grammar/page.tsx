@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, BookBookmark, Sparkle } from "@phosphor-icons/react";
@@ -10,6 +10,7 @@ import { PageBackHeader } from "@/components/layout/PageBackHeader";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { audioService } from "@/lib/audio-service";
 import { cn } from "@/lib/cn";
+import { OFFICIAL_LEVEL_CODES } from "@/lib/vocab-meta";
 
 interface GrammarItem {
   id: string;
@@ -30,23 +31,55 @@ export default function GrammarListPage() {
   const [selectedLang, setSelectedLang] = useState<string>("ko");
   const [selectedLevel, setSelectedLevel] = useState<string>("ALL");
 
-  const { data, isLoading } = useQuery<{
+  const { data, isLoading, isFetching } = useQuery<{
     items: GrammarItem[];
     languageCode: string;
   }>({
-    queryKey: ["grammar-points", selectedLang, selectedLevel],
+    queryKey: ["grammar-points", selectedLang],
+    placeholderData: undefined,
     queryFn: async () => {
-      const qs = new URLSearchParams({ lang: selectedLang });
-      if (selectedLevel !== "ALL") qs.set("level", selectedLevel);
-      const res = await fetch(`/api/curriculum/grammar-points?${qs.toString()}`);
+      const res = await fetch(
+        `/api/curriculum/grammar-points?lang=${encodeURIComponent(selectedLang)}`
+      );
       const json = await res.json();
       return json.data;
     },
   });
 
   const langCfg = getLanguageConfig(selectedLang);
-  const items = data?.items ?? [];
-  const levels = Array.from(new Set(items.map((i) => i.levelCode)));
+  const isSwitchingLang =
+    isLoading || (isFetching && data?.languageCode !== selectedLang);
+  const allItems = useMemo(
+    () => (data?.languageCode === selectedLang ? data.items ?? [] : []),
+    [data, selectedLang]
+  );
+
+  const levelBuckets = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of allItems) {
+      counts.set(item.levelCode, (counts.get(item.levelCode) ?? 0) + 1);
+    }
+    const official = OFFICIAL_LEVEL_CODES[langCfg.code] ?? [];
+    const seen = new Set<string>();
+    const list: Array<{ code: string; count: number }> = [];
+    for (const code of official) {
+      seen.add(code);
+      const count = counts.get(code) ?? 0;
+      if (count > 0) list.push({ code, count });
+    }
+    for (const [code, count] of counts.entries()) {
+      if (!seen.has(code)) list.push({ code, count });
+    }
+    return list;
+  }, [allItems, langCfg.code]);
+
+  const items = useMemo(
+    () =>
+      selectedLevel === "ALL"
+        ? allItems
+        : allItems.filter((i) => i.levelCode === selectedLevel),
+    [allItems, selectedLevel]
+  );
 
   return (
     <div className="space-y-6">
@@ -91,37 +124,45 @@ export default function GrammarListPage() {
         ))}
       </div>
 
-      {levels.length > 0 && (
+      {levelBuckets.length > 0 && (
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => setSelectedLevel("ALL")}
-            className={`rounded-xl px-3 py-1.5 text-xs font-extrabold ${
+            onClick={() => {
+              audioService.playPop();
+              setSelectedLevel("ALL");
+            }}
+            className={cn(
+              "rounded-xl px-3 py-1.5 text-xs font-extrabold transition",
               selectedLevel === "ALL"
-                ? "bg-[#0F172A] text-white"
-                : "bg-white border border-slate-200 text-slate-600"
-            }`}
+                ? "bg-[#0F172A] text-white dark:bg-sky-600"
+                : "border border-slate-200 bg-white text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+            )}
           >
-            Semua Level
+            Semua Level ({allItems.length})
           </button>
-          {levels.map((lvl) => (
+          {levelBuckets.map(({ code, count }) => (
             <button
-              key={lvl}
+              key={code}
               type="button"
-              onClick={() => setSelectedLevel(lvl)}
-              className={`rounded-xl px-3 py-1.5 font-mono text-xs font-extrabold ${
-                selectedLevel === lvl
+              onClick={() => {
+                audioService.playPop();
+                setSelectedLevel(code);
+              }}
+              className={cn(
+                "rounded-xl px-3 py-1.5 font-mono text-xs font-extrabold transition",
+                selectedLevel === code
                   ? "bg-[#3B82F6] text-white"
-                  : "bg-white border border-slate-200 text-slate-600"
-              }`}
+                  : "border border-slate-200 bg-white text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+              )}
             >
-              {lvl.replace(/_/g, " ")}
+              {code.replace(/_/g, " ")} ({count})
             </button>
           ))}
         </div>
       )}
 
-      {isLoading ? (
+      {isSwitchingLang ? (
         <div className="grid gap-4 md:grid-cols-2">
           <Skeleton className="h-44 w-full" />
           <Skeleton className="h-44 w-full" />

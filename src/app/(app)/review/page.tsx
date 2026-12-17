@@ -16,6 +16,9 @@ import { getLanguageConfig } from "@/modules/languages/registry";
 import { FlagSvg } from "@/components/ui/FlagSvg";
 import { speakText } from "@/lib/speech";
 import { audioService } from "@/lib/audio-service";
+import { useLearningPreferences } from "@/lib/preferences-store";
+import { extractTopicAndNote } from "@/lib/vocab-meta";
+import { VocabMetaBadges } from "@/components/vocab/VocabMetaBadges";
 import { triggerHaptic, triggerSuccessHaptic } from "@/lib/haptics";
 import { Button3D } from "@/components/ui/Button3D";
 import { MascotBubble } from "@/components/mascot/MascotBubble";
@@ -42,17 +45,27 @@ interface DueCard {
     exampleSentence: string | null;
     exampleMeaning: string | null;
     audioUrl: string | null;
+    topic?: string | null;
+    pos?: string | null;
+    metaJson?: unknown;
   };
 }
 
 export default function SrsReviewPage() {
   const { status: authStatus } = useSession();
   const queryClient = useQueryClient();
+  const prefs = useLearningPreferences();
   const [queue, setQueue] = useState<DueCard[]>([]);
   const [flipped, setFlipped] = useState(false);
-  const [hideRomanization, setHideRomanization] = useState(false);
+  const [hideRomanization, setHideRomanization] = useState(
+    prefs.defaultHideRomanization
+  );
   const [submitting, setSubmitting] = useState(false);
   const [reviewedCount, setReviewedCount] = useState(0);
+
+  useEffect(() => {
+    setHideRomanization(prefs.defaultHideRomanization);
+  }, [prefs.defaultHideRomanization]);
 
   const { data, isLoading } = useQuery<{
     languageCode: string;
@@ -232,7 +245,7 @@ export default function SrsReviewPage() {
                   onClick={() =>
                     speakText(currentCard.flashcard.front, {
                       lang: lang.speechLang,
-                      rate: 1.0,
+                      rate: prefs.defaultSpeechRate,
                       audioUrl: currentCard.flashcard.audioUrl,
                     })
                   }
@@ -290,11 +303,25 @@ export default function SrsReviewPage() {
                   {currentCard.flashcard.meaning}
                 </div>
 
-                {currentCard.flashcard.pronunciationNote && (
-                  <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs font-bold text-amber-900">
-                    🔊 Catatan Pelafalan: {currentCard.flashcard.pronunciationNote}
-                  </div>
-                )}
+                <div className="flex justify-center">
+                  <VocabMetaBadges
+                    languageCode={currentCard.flashcard.languageCode}
+                    pos={currentCard.flashcard.pos}
+                    metaJson={currentCard.flashcard.metaJson}
+                  />
+                </div>
+
+                {(() => {
+                  const { cleanNote } = extractTopicAndNote(
+                    currentCard.flashcard.topic,
+                    currentCard.flashcard.pronunciationNote
+                  );
+                  return cleanNote ? (
+                    <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs font-bold text-amber-900">
+                      🔊 Catatan Pelafalan: {cleanNote}
+                    </div>
+                  ) : null;
+                })()}
 
                 {currentCard.flashcard.exampleSentence && (
                   <div className="rounded-2xl bg-slate-50 p-3.5 text-center dark:bg-slate-800/70">

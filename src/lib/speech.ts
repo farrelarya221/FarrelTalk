@@ -1,6 +1,7 @@
 "use client";
 
 import { audioService } from "@/lib/audio-service";
+import { getLearningPreferences } from "@/lib/preferences-store";
 
 export interface SpeakOptions {
   lang?: string;
@@ -27,7 +28,13 @@ export function stopSpeaking() {
  */
 export function speakText(text: string, options: SpeakOptions = {}): void {
   if (typeof window === "undefined") return;
-  const { lang = "ko-KR", rate = 1.0, audioUrl, onStart, onEnd } = options;
+  const {
+    lang = "ko-KR",
+    rate = getLearningPreferences().defaultSpeechRate,
+    audioUrl,
+    onStart,
+    onEnd,
+  } = options;
 
   stopSpeaking();
 

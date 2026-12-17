@@ -14,7 +14,7 @@ const enrollSchema = z.union([
     flashcardId: z.string().min(1),
   }),
   z.object({
-    flashcardIds: z.array(z.string().min(1)).min(1).max(250),
+    flashcardIds: z.array(z.string().min(1)).min(1).max(350),
   }),
 ]);
 
@@ -29,15 +29,22 @@ export async function GET(req: NextRequest) {
 
     const langCode = parsed.lang ?? user?.activeLangCode ?? "ko";
 
+    const ownerFilter = user
+      ? { OR: [{ ownerId: null }, { ownerId: user.id }] }
+      : { ownerId: null };
+
     const [flashcards, userCards] = await Promise.all([
       prisma.flashcard.findMany({
         where: {
-          languageCode: langCode,
-          ...(parsed.level && parsed.level !== "ALL"
-            ? { levelCode: parsed.level }
-            : {}),
+          AND: [
+            { languageCode: langCode },
+            ownerFilter,
+            ...(parsed.level && parsed.level !== "ALL"
+              ? [{ levelCode: parsed.level }]
+              : []),
+          ],
         },
-        orderBy: [{ levelCode: "asc" }, { front: "asc" }],
+        orderBy: [{ levelCode: "asc" }, { topic: "asc" }, { front: "asc" }],
       }),
       user
         ? prisma.userSrsCard.findMany({
@@ -57,10 +64,12 @@ export async function GET(req: NextRequest) {
     return ok({
       isGuest: !user,
       languageCode: langCode,
+      totalCount: flashcards.length,
       items: flashcards.map((fc) => {
         const srs = cardMap.get(fc.id);
         return {
           ...fc,
+          isCustom: Boolean(user && fc.ownerId === user.id),
           inSrsDeck: Boolean(srs),
           srsStatus: srs ?? null,
         };
@@ -87,7 +96,10 @@ export async function POST(req: NextRequest) {
 
     if ("flashcardIds" in parsed) {
       const existingCards = await prisma.flashcard.findMany({
-        where: { id: { in: parsed.flashcardIds } },
+        where: {
+          id: { in: parsed.flashcardIds },
+          OR: [{ ownerId: null }, { ownerId: user.id }],
+        },
         select: { id: true },
       });
 
@@ -108,8 +120,11 @@ export async function POST(req: NextRequest) {
       return ok({ enrolledCount: result.count }, 201);
     }
 
-    const flashcard = await prisma.flashcard.findUnique({
-      where: { id: parsed.flashcardId },
+    const flashcard = await prisma.flashcard.findFirst({
+      where: {
+        id: parsed.flashcardId,
+        OR: [{ ownerId: null }, { ownerId: user.id }],
+      },
     });
     if (!flashcard) {
       return fail("NOT_FOUND", "Flashcard tidak ditemukan.", 404);

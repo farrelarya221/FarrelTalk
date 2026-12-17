@@ -1,4 +1,4 @@
-import { PrismaClient } from "@prisma/client";
+import { PrismaClient, type Prisma } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { ENGLISH_PACK } from "./data/lang-en";
 import { FRENCH_PACK } from "./data/lang-fr";
@@ -7,7 +7,63 @@ import { JAPANESE_PACK } from "./data/lang-ja";
 import { KOREAN_PACK } from "./data/lang-ko";
 import { MANDARIN_PACK } from "./data/lang-zh";
 import { JAPANESE_92_KANA, MANDARIN_47_PINYIN } from "./data/scripts-ja-zh";
-import type { LanguagePackSeed } from "./data/types";
+import { KO_FASE1_FLASHCARDS } from "./data/vocab-fase1-ko";
+import { JA_FASE1_FLASHCARDS } from "./data/vocab-fase1-ja";
+import { EN_FASE1_FLASHCARDS } from "./data/vocab-fase1-en";
+import { DE_FASE1_FLASHCARDS } from "./data/vocab-fase1-de";
+import { FR_FASE1_FLASHCARDS } from "./data/vocab-fase1-fr";
+import { ZH_FASE1_FLASHCARDS } from "./data/vocab-fase1-zh";
+import { KO_FASE2_FLASHCARDS } from "./data/vocab-fase2-ko";
+import { JA_FASE2_FLASHCARDS } from "./data/vocab-fase2-ja";
+import { EN_FASE2_FLASHCARDS } from "./data/vocab-fase2-en";
+import { DE_FASE2_FLASHCARDS } from "./data/vocab-fase2-de";
+import { FR_FASE2_FLASHCARDS } from "./data/vocab-fase2-fr";
+import { ZH_FASE2_FLASHCARDS } from "./data/vocab-fase2-zh";
+import { KO_FASE3_FLASHCARDS } from "./data/vocab-fase3-ko";
+import { JA_FASE3_FLASHCARDS } from "./data/vocab-fase3-ja";
+import { EN_FASE3_FLASHCARDS } from "./data/vocab-fase3-en";
+import { DE_FASE3_FLASHCARDS } from "./data/vocab-fase3-de";
+import { FR_FASE3_FLASHCARDS } from "./data/vocab-fase3-fr";
+import { ZH_FASE3_FLASHCARDS } from "./data/vocab-fase3-zh";
+import { KO_GRAMMAR_EXT } from "./data/grammar-ext-ko";
+import { JA_GRAMMAR_EXT } from "./data/grammar-ext-ja";
+import { EN_GRAMMAR_EXT } from "./data/grammar-ext-en";
+import { DE_GRAMMAR_EXT } from "./data/grammar-ext-de";
+import { FR_GRAMMAR_EXT } from "./data/grammar-ext-fr";
+import { ZH_GRAMMAR_EXT } from "./data/grammar-ext-zh";
+import type { FlashcardSeedItem, GrammarSeedItem, LanguagePackSeed } from "./data/types";
+
+type LangCode = LanguagePackSeed["languageCode"];
+
+/**
+ * Paket ekspansi kosakata (Fase 1 → Fase 2 → Fase 3) per bahasa.
+ * Hanya dipakai di server saat seed — tidak pernah masuk bundle klien.
+ * Urutan penting: entri yang lebih awal menang jika `front` sama (ID lama tidak pernah berubah).
+ */
+const EXPANSION_BY_LANG: Record<LangCode, FlashcardSeedItem[][]> = {
+  ko: [KO_FASE1_FLASHCARDS, KO_FASE2_FLASHCARDS, KO_FASE3_FLASHCARDS],
+  ja: [JA_FASE1_FLASHCARDS, JA_FASE2_FLASHCARDS, JA_FASE3_FLASHCARDS],
+  en: [EN_FASE1_FLASHCARDS, EN_FASE2_FLASHCARDS, EN_FASE3_FLASHCARDS],
+  de: [DE_FASE1_FLASHCARDS, DE_FASE2_FLASHCARDS, DE_FASE3_FLASHCARDS],
+  fr: [FR_FASE1_FLASHCARDS, FR_FASE2_FLASHCARDS, FR_FASE3_FLASHCARDS],
+  zh: [ZH_FASE1_FLASHCARDS, ZH_FASE2_FLASHCARDS, ZH_FASE3_FLASHCARDS],
+};
+
+/** Grammar tambahan per bahasa — slug baru saja, tidak pernah menimpa slug grammar lama. */
+const GRAMMAR_EXT_BY_LANG: Record<LangCode, GrammarSeedItem[]> = {
+  ko: KO_GRAMMAR_EXT,
+  ja: JA_GRAMMAR_EXT,
+  en: EN_GRAMMAR_EXT,
+  de: DE_GRAMMAR_EXT,
+  fr: FR_GRAMMAR_EXT,
+  zh: ZH_GRAMMAR_EXT,
+};
+
+function extractLegacyTopic(note?: string): string | undefined {
+  if (!note) return undefined;
+  const match = note.match(/^\[Tema:\s*([^\]]+)\]/);
+  return match ? match[1].trim() : undefined;
+}
 
 const prisma = new PrismaClient();
 
@@ -138,8 +194,15 @@ async function seedPack(pack: LanguagePackSeed) {
     }
   }
 
-  // 3. Grammar Points
-  for (const gp of pack.grammarPoints) {
+  // 3. Grammar Points (paket inti + ekspansi; slug inti selalu diprioritaskan)
+  const coreSlugs = new Set(pack.grammarPoints.map((g) => g.slug));
+  const allGrammar: GrammarSeedItem[] = [
+    ...pack.grammarPoints,
+    ...(GRAMMAR_EXT_BY_LANG[pack.languageCode] ?? []).filter(
+      (g) => !coreSlugs.has(g.slug)
+    ),
+  ];
+  for (const gp of allGrammar) {
     await prisma.grammarPoint.upsert({
       where: { slug: gp.slug },
       update: {
@@ -168,38 +231,84 @@ async function seedPack(pack: LanguagePackSeed) {
     });
   }
 
-  // 4. Flashcards (kosakata lengkap per level)
+  // 4. Flashcards (gabungan paket inti + ekspansi Fase 1–3, menjaga ID kosakata lama tetap utuh via upsert)
+  const mergedMap = new Map<string, FlashcardSeedItem>();
   for (const fc of pack.flashcards) {
-    const lessonId = fc.lessonSlug ? lessonIdBySlug.get(fc.lessonSlug) : undefined;
-    await prisma.flashcard.upsert({
-      where: {
-        languageCode_front: {
-          languageCode: pack.languageCode,
-          front: fc.front,
-        },
-      },
-      update: {
-        levelCode: fc.levelCode,
-        lessonId: lessonId ?? undefined,
-        reading: fc.reading,
-        pronunciationNote: fc.pronunciationNote,
-        meaning: fc.meaning,
-        exampleSentence: fc.exampleSentence,
-        exampleMeaning: fc.exampleMeaning,
-      },
-      create: {
-        languageCode: pack.languageCode,
-        levelCode: fc.levelCode,
-        lessonId: lessonId ?? undefined,
-        front: fc.front,
-        reading: fc.reading,
-        pronunciationNote: fc.pronunciationNote,
-        meaning: fc.meaning,
-        exampleSentence: fc.exampleSentence,
-        exampleMeaning: fc.exampleMeaning,
-      },
+    const key = fc.front.trim();
+    mergedMap.set(key, {
+      ...fc,
+      front: key,
+      topic: fc.topic ?? extractLegacyTopic(fc.pronunciationNote),
     });
   }
+  const expansion = (EXPANSION_BY_LANG[pack.languageCode] ?? []).flat();
+  for (const extra of expansion) {
+    const key = extra.front.trim();
+    const existing = mergedMap.get(key);
+    if (existing) {
+      mergedMap.set(key, {
+        ...existing,
+        topic: existing.topic ?? extra.topic,
+        pos: existing.pos ?? extra.pos,
+        metaJson: existing.metaJson ?? extra.metaJson,
+      });
+    } else {
+      mergedMap.set(key, { ...extra, front: key });
+    }
+  }
+
+  const allFlashcards = Array.from(mergedMap.values());
+  const BATCH_SIZE = 40;
+  for (let i = 0; i < allFlashcards.length; i += BATCH_SIZE) {
+    const batch = allFlashcards.slice(i, i + BATCH_SIZE);
+    await prisma.$transaction(
+      batch.map((fc) => {
+        const lessonId = fc.lessonSlug
+          ? lessonIdBySlug.get(fc.lessonSlug)
+          : undefined;
+        const metaValue = fc.metaJson
+          ? (fc.metaJson as Prisma.InputJsonValue)
+          : undefined;
+        return prisma.flashcard.upsert({
+          where: {
+            languageCode_front: {
+              languageCode: pack.languageCode,
+              front: fc.front,
+            },
+          },
+          update: {
+            levelCode: fc.levelCode,
+            lessonId: lessonId ?? undefined,
+            reading: fc.reading,
+            pronunciationNote: fc.pronunciationNote,
+            meaning: fc.meaning,
+            exampleSentence: fc.exampleSentence,
+            exampleMeaning: fc.exampleMeaning,
+            topic: fc.topic ?? undefined,
+            pos: fc.pos ?? undefined,
+            ...(metaValue ? { metaJson: metaValue } : {}),
+          },
+          create: {
+            languageCode: pack.languageCode,
+            levelCode: fc.levelCode,
+            lessonId: lessonId ?? undefined,
+            front: fc.front,
+            reading: fc.reading,
+            pronunciationNote: fc.pronunciationNote,
+            meaning: fc.meaning,
+            exampleSentence: fc.exampleSentence,
+            exampleMeaning: fc.exampleMeaning,
+            topic: fc.topic ?? null,
+            pos: fc.pos ?? null,
+            ...(metaValue ? { metaJson: metaValue } : {}),
+          },
+        });
+      })
+    );
+  }
+  console.log(
+    `   ✓ ${allFlashcards.length} flashcard [${pack.languageCode.toUpperCase()}] tersinkronisasi.`
+  );
 
   // 5. Exam Questions (kelompokkan per levelCode lalu refresh secara bersih)
   const questionsByLevel = new Map<string, typeof pack.examQuestions>();

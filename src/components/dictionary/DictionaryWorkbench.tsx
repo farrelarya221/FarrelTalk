@@ -9,14 +9,23 @@ import {
   BookOpenText,
   CheckCircle,
   MagnifyingGlass,
+  Plus,
   PlusCircle,
   SpeakerHigh,
+  Trash,
 } from "@phosphor-icons/react";
 import { getLanguageConfig, LANGUAGE_LIST } from "@/modules/languages/registry";
 import { FlagSvg } from "@/components/ui/FlagSvg";
 import { Button3D } from "@/components/ui/Button3D";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { VocabMetaBadges } from "@/components/vocab/VocabMetaBadges";
+import { CustomVocabModal } from "@/components/vocab/CustomVocabModal";
 import { audioService } from "@/lib/audio-service";
+import { getLearningPreferences } from "@/lib/preferences-store";
+import {
+  DICTIONARY_SEARCH_PLACEHOLDERS,
+  extractTopicAndNote,
+} from "@/lib/vocab-meta";
 import { cn } from "@/lib/cn";
 
 interface DictVocabItem {
@@ -29,6 +38,10 @@ interface DictVocabItem {
   meaning: string;
   exampleSentence: string | null;
   exampleMeaning: string | null;
+  topic?: string | null;
+  pos?: string | null;
+  metaJson?: unknown;
+  isCustom?: boolean;
   inSrs: boolean;
   isBookmarked: boolean;
 }
@@ -48,16 +61,18 @@ interface DictSearchPayload {
   isGuest: boolean;
   languageCode: string;
   query: string;
+  totalVocab: number;
+  totalGrammar: number;
+  hasMoreVocab: boolean;
+  offset: number;
+  limit: number;
   vocab: DictVocabItem[];
   grammar: DictGrammarItem[];
 }
 
-type FilterTab = "all" | "vocab" | "grammar" | "bookmarks";
+type FilterTab = "all" | "vocab" | "grammar" | "bookmarks" | "custom";
 
-function stripThemeTag(note: string | null): string | null {
-  if (!note) return null;
-  return note.replace(/^\[Tema:\s*[^\]]+\]\s*/, "").trim() || null;
-}
+const PAGE_SIZE = 30;
 
 export function DictionaryWorkbench({
   initialLang = "ko",
@@ -75,15 +90,28 @@ export function DictionaryWorkbench({
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const isComposingRef = useRef(false);
 
-  // Optimistic local overrides agar klik Bookmark & +SRS terasa instan
+  // Pagination state untuk memuat lebih banyak kosakata per bahasa (lazy-load)
+  const [extraVocab, setExtraVocab] = useState<DictVocabItem[]>([]);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMoreOverride, setHasMoreOverride] = useState<boolean | null>(null);
+  const [customModalOpen, setCustomModalOpen] = useState(false);
+
+  // Optimistic local overrides
   const [optimisticBookmarks, setOptimisticBookmarks] = useState<Record<string, boolean>>({});
   const [optimisticSrs, setOptimisticSrs] = useState<Record<string, boolean>>({});
   const [addingSrsId, setAddingSrsId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
 
   useEffect(() => {
     setSelectedLang(initialLang);
   }, [initialLang]);
+
+  // Reset pagination ketika bahasa, tab, atau query berubah
+  useEffect(() => {
+    setExtraVocab([]);
+    setHasMoreOverride(null);
+  }, [selectedLang, activeTab, debouncedQuery]);
 
   // Debounce 250ms sambil menghormati IME composition (Hangul/Kana/Pinyin)
   useEffect(() => {
@@ -94,12 +122,16 @@ export function DictionaryWorkbench({
     return () => window.clearTimeout(timer);
   }, [rawInput]);
 
-  const { data, isLoading } = useQuery<DictSearchPayload>({
+  // placeholderData: undefined mencegah daftar kata bahasa lama muncul sesaat saat pindah tab bahasa
+  const { data, isLoading, isFetching } = useQuery<DictSearchPayload>({
     queryKey: ["dictionary", selectedLang, activeTab, debouncedQuery],
+    placeholderData: undefined,
     queryFn: async () => {
       const qs = new URLSearchParams({
         lang: selectedLang,
         type: activeTab,
+        limit: String(compact ? 24 : PAGE_SIZE),
+        offset: "0",
       });
       if (debouncedQuery) qs.set("q", debouncedQuery);
       const res = await fetch(`/api/dictionary/search?${qs.toString()}`);
@@ -109,8 +141,53 @@ export function DictionaryWorkbench({
   });
 
   const lang = getLanguageConfig(selectedLang);
-  const vocabList = data?.vocab ?? [];
-  const grammarList = data?.grammar ?? [];
+  const isSwitchingLang =
+    isLoading || (isFetching && data?.languageCode !== selectedLang);
+
+  const vocabList = React.useMemo(() => {
+    if (!data || data.languageCode !== selectedLang) return [];
+    const seen = new Set<string>();
+    const combined: DictVocabItem[] = [];
+    for (const item of [...data.vocab, ...extraVocab]) {
+      if (!seen.has(item.id)) {
+        seen.add(item.id);
+        combined.push(item);
+      }
+    }
+    return combined;
+  }, [data, extraVocab, selectedLang]);
+
+  const grammarList =
+    data && data.languageCode === selectedLang ? data.grammar : [];
+  const totalVocab = data?.totalVocab ?? vocabList.length;
+  const totalGrammar = data?.totalGrammar ?? grammarList.length;
+  const hasMoreVocab =
+    hasMoreOverride !== null
+      ? hasMoreOverride
+      : Boolean(data?.hasMoreVocab && vocabList.length < totalVocab);
+
+  const handleLoadMore = async () => {
+    if (loadingMore || !hasMoreVocab) return;
+    setLoadingMore(true);
+    try {
+      const qs = new URLSearchParams({
+        lang: selectedLang,
+        type: activeTab,
+        limit: String(PAGE_SIZE),
+        offset: String(vocabList.length),
+      });
+      if (debouncedQuery) qs.set("q", debouncedQuery);
+      const res = await fetch(`/api/dictionary/search?${qs.toString()}`);
+      const json = await res.json();
+      if (res.ok && json.success && json.data) {
+        const nextItems: DictVocabItem[] = json.data.vocab ?? [];
+        setExtraVocab((prev) => [...prev, ...nextItems]);
+        setHasMoreOverride(Boolean(json.data.hasMoreVocab));
+      }
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   const handleToggleBookmark = async (
     targetType: "FLASHCARD" | "GRAMMAR",
@@ -180,39 +257,75 @@ export function DictionaryWorkbench({
     }
   };
 
+  const handleDeleteCustom = async (flashcardId: string) => {
+    setDeletingId(flashcardId);
+    try {
+      const res = await fetch(`/api/custom-vocab?id=${encodeURIComponent(flashcardId)}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        audioService.playPop();
+        setExtraVocab((prev) => prev.filter((item) => item.id !== flashcardId));
+        queryClient.invalidateQueries({ queryKey: ["dictionary"] });
+        queryClient.invalidateQueries({ queryKey: ["flashcards"] });
+        queryClient.invalidateQueries({ queryKey: ["srs-due"] });
+      }
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   const tabs: Array<{ id: FilterTab; label: string }> = [
     { id: "all", label: "Semua" },
     { id: "vocab", label: "Kosakata" },
     { id: "grammar", label: "Tata Bahasa" },
     { id: "bookmarks", label: "Bookmark Saya" },
+    { id: "custom", label: "Kosakata Pribadi" },
   ];
+
+  const searchPlaceholder = DICTIONARY_SEARCH_PLACEHOLDERS[lang.code];
 
   return (
     <div className="space-y-4">
-      {/* Pilih Bahasa */}
-      <div className="flex flex-wrap gap-1.5">
-        {LANGUAGE_LIST.map((item) => (
-          <button
-            key={item.code}
-            type="button"
+      {/* Pilih Bahasa + Tombol Tambah Kosakata Pribadi */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-1.5">
+          {LANGUAGE_LIST.map((item) => (
+            <button
+              key={item.code}
+              type="button"
+              onClick={() => {
+                audioService.playPop();
+                setSelectedLang(item.code);
+              }}
+              className={cn(
+                "flex min-h-[36px] items-center gap-1.5 rounded-xl border-2 px-2.5 py-1 text-xs font-extrabold transition",
+                selectedLang === item.code
+                  ? item.softBadgeClass
+                  : "border-slate-200/90 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+              )}
+            >
+              <FlagSvg code={item.code} />
+              <span>{item.name.replace("Bahasa ", "")}</span>
+            </button>
+          ))}
+        </div>
+
+        {!compact && (
+          <Button3D
+            variant="blue"
+            size="xs"
             onClick={() => {
               audioService.playPop();
-              setSelectedLang(item.code);
+              setCustomModalOpen(true);
             }}
-            className={cn(
-              "flex min-h-[36px] items-center gap-1.5 rounded-xl border-2 px-2.5 py-1 text-xs font-extrabold transition",
-              selectedLang === item.code
-                ? item.softBadgeClass
-                : "border-slate-200/90 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
-            )}
           >
-            <FlagSvg code={item.code} />
-            <span>{item.name.replace("Bahasa ", "")}</span>
-          </button>
-        ))}
+            <Plus size={14} weight="bold" /> Tambah Kosakata Pribadi
+          </Button3D>
+        )}
       </div>
 
-      {/* Input Pencarian (Debounce 250ms + IME Safe) */}
+      {/* Input Pencarian (Debounce 250ms + IME Safe + Placeholder Dinamis per Bahasa) */}
       <div className="relative">
         <MagnifyingGlass
           size={18}
@@ -234,7 +347,7 @@ export function DictionaryWorkbench({
           onChange={(e) => {
             setRawInput(e.target.value);
           }}
-          placeholder={`Cari aksara ${lang.name.replace("Bahasa ", "")}, romanisasi, Batchim, atau arti Indonesia...`}
+          placeholder={searchPlaceholder}
           className="w-full rounded-2xl border-2 border-slate-200 bg-white py-3 pl-10 pr-4 text-sm font-semibold text-slate-900 outline-none transition focus:border-[#2563EB] dark:border-slate-700 dark:bg-slate-900 dark:text-white"
         />
       </div>
@@ -272,11 +385,13 @@ export function DictionaryWorkbench({
         </div>
       )}
 
-      {/* Daftar Hasil */}
-      {isLoading && !data ? (
-        <div className="grid gap-3 md:grid-cols-2">
-          <Skeleton className="h-36 w-full rounded-2xl" />
-          <Skeleton className="h-36 w-full rounded-2xl" />
+      {/* Daftar Hasil — Skeleton saat memuat / ganti tab bahasa */}
+      {isSwitchingLang ? (
+        <div className={cn("grid gap-3", !compact && "md:grid-cols-2")}>
+          <Skeleton className="h-40 w-full rounded-2xl" />
+          <Skeleton className="h-40 w-full rounded-2xl" />
+          <Skeleton className="h-40 w-full rounded-2xl" />
+          <Skeleton className="h-40 w-full rounded-2xl" />
         </div>
       ) : vocabList.length === 0 && grammarList.length === 0 ? (
         <div className="rounded-3xl border-2 border-dashed border-slate-300 bg-white p-8 text-center text-sm font-semibold text-slate-500 dark:border-slate-700 dark:bg-slate-900">
@@ -284,6 +399,10 @@ export function DictionaryWorkbench({
             ? data?.isGuest
               ? "Masuk atau buat akun gratis untuk melihat daftar Bookmark kamu."
               : "Belum ada item yang di-bookmark pada bahasa ini."
+            : activeTab === "custom"
+            ? data?.isGuest
+              ? "Daftar akun gratis untuk membuat dan menyimpan kosakata pribadimu ke antrean SRS."
+              : "Belum ada kosakata pribadi pada bahasa ini. Klik tombol \"Tambah Kosakata Pribadi\" untuk membuat kartu pertamamu."
             : `Tidak ada hasil yang cocok untuk "${debouncedQuery}".`}
         </div>
       ) : (
@@ -291,9 +410,15 @@ export function DictionaryWorkbench({
           {/* Hasil Kosakata */}
           {vocabList.length > 0 && (
             <div className="space-y-2.5">
-              <div className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
-                Kosakata ({vocabList.length})
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold uppercase tracking-wider text-slate-400">
+                <span>
+                  Kosakata (Menampilkan {vocabList.length} dari {totalVocab})
+                </span>
+                <span className="font-mono text-[11px] normal-case text-slate-500">
+                  Sinkron penuh dengan Dek Flashcard {lang.name.replace("Bahasa ", "")}
+                </span>
               </div>
+
               <div className={cn("grid gap-3", !compact && "md:grid-cols-2")}>
                 {vocabList.map((item) => {
                   const bmKey = `FLASHCARD:${item.id}`;
@@ -303,7 +428,10 @@ export function DictionaryWorkbench({
                       : item.isBookmarked;
                   const inSrs =
                     item.id in optimisticSrs ? optimisticSrs[item.id] : item.inSrs;
-                  const cleanNote = stripThemeTag(item.pronunciationNote);
+                  const { theme, cleanNote } = extractTopicAndNote(
+                    item.topic,
+                    item.pronunciationNote
+                  );
 
                   return (
                     <div
@@ -313,14 +441,26 @@ export function DictionaryWorkbench({
                       <div>
                         <div className="flex items-start justify-between gap-2">
                           <div>
-                            <span
-                              className={cn(
-                                "inline-block rounded-full border px-2 py-0.5 font-mono text-[10px] font-extrabold",
-                                lang.softBadgeClass
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={cn(
+                                  "inline-block rounded-full border px-2 py-0.5 font-mono text-[10px] font-extrabold",
+                                  item.isCustom
+                                    ? "border-purple-200 bg-purple-50 text-purple-700 dark:border-purple-800 dark:bg-purple-950/50 dark:text-purple-300"
+                                    : lang.softBadgeClass
+                                )}
+                              >
+                                {item.isCustom
+                                  ? "KOSAKATA SAYA"
+                                  : item.levelCode.replace(/_/g, " ")}
+                              </span>
+                              {theme && (
+                                <span className="inline-block rounded-full border border-indigo-200/90 bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300">
+                                  {theme}
+                                </span>
                               )}
-                            >
-                              {item.levelCode.replace(/_/g, " ")}
-                            </span>
+                            </div>
+
                             <div
                               className={cn(
                                 "mt-1.5 text-2xl font-black text-slate-900 dark:text-white",
@@ -341,7 +481,11 @@ export function DictionaryWorkbench({
                               type="button"
                               aria-label={`Putar suara ${item.front}`}
                               onClick={() =>
-                                audioService.speakLanguage(item.front, lang.code, 0.95)
+                                audioService.speakLanguage(
+                                  item.front,
+                                  lang.speechLang,
+                                  getLearningPreferences().defaultSpeechRate
+                                )
                               }
                               className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-100 text-sky-700 transition hover:bg-sky-200 dark:bg-sky-950/60 dark:text-sky-300"
                             >
@@ -365,12 +509,30 @@ export function DictionaryWorkbench({
                                 weight={isBookmarked ? "fill" : "bold"}
                               />
                             </button>
+                            {item.isCustom && (
+                              <button
+                                type="button"
+                                aria-label="Hapus kosakata pribadi"
+                                disabled={deletingId === item.id}
+                                onClick={() => handleDeleteCustom(item.id)}
+                                className="flex h-9 w-9 items-center justify-center rounded-xl border-2 border-rose-200 bg-rose-50 text-rose-600 transition hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300"
+                              >
+                                <Trash size={16} weight="bold" />
+                              </button>
+                            )}
                           </div>
                         </div>
 
                         <div className="mt-2 text-sm font-extrabold text-slate-900 dark:text-white">
                           {item.meaning}
                         </div>
+
+                        <VocabMetaBadges
+                          languageCode={item.languageCode}
+                          pos={item.pos}
+                          metaJson={item.metaJson}
+                          compact
+                        />
 
                         {cleanNote && (
                           <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-bold text-amber-900">
@@ -393,9 +555,15 @@ export function DictionaryWorkbench({
                       </div>
 
                       <div className="pt-1">
-                        {inSrs ? (
+                        {data?.isGuest ? (
+                          <Link href="/register" prefetch={true} onClick={onNavigate}>
+                            <Button3D variant="white" size="xs" fullWidth>
+                              Daftar Gratis untuk Simpan ke SRS
+                            </Button3D>
+                          </Link>
+                        ) : inSrs ? (
                           <div className="flex min-h-[34px] items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-extrabold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
-                            <CheckCircle size={15} weight="fill" /> Sudah di SRS
+                            <CheckCircle size={15} weight="fill" /> Aktif di Dek SRS Harian
                           </div>
                         ) : (
                           <Button3D
@@ -406,7 +574,7 @@ export function DictionaryWorkbench({
                             onClick={() => handleAddToSrs(item.id)}
                           >
                             <PlusCircle size={15} weight="bold" />
-                            {addingSrsId === item.id ? "Menyimpan..." : "+ Simpan ke SRS"}
+                            {addingSrsId === item.id ? "Menyimpan..." : "Tambahkan ke Dek SRS"}
                           </Button3D>
                         )}
                       </div>
@@ -414,6 +582,21 @@ export function DictionaryWorkbench({
                   );
                 })}
               </div>
+
+              {hasMoreVocab && (
+                <div className="flex justify-center pt-2">
+                  <Button3D
+                    variant="white"
+                    size="sm"
+                    disabled={loadingMore}
+                    onClick={handleLoadMore}
+                  >
+                    {loadingMore
+                      ? "Memuat kosakata..."
+                      : `Muat Lebih Banyak (${totalVocab - vocabList.length} tersisa)`}
+                  </Button3D>
+                </div>
+              )}
             </div>
           )}
 
@@ -421,7 +604,8 @@ export function DictionaryWorkbench({
           {grammarList.length > 0 && (
             <div className="space-y-2.5">
               <div className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
-                Pola Tata Bahasa ({grammarList.length})
+                Pola Tata Bahasa ({grammarList.length}
+                {totalGrammar > grammarList.length ? ` dari ${totalGrammar}` : ""})
               </div>
               <div className="grid gap-3">
                 {grammarList.map((gp) => {
@@ -501,6 +685,13 @@ export function DictionaryWorkbench({
           )}
         </div>
       )}
+
+      <CustomVocabModal
+        open={customModalOpen}
+        onOpenChange={setCustomModalOpen}
+        defaultLangCode={selectedLang}
+        isGuest={Boolean(data?.isGuest)}
+      />
     </div>
   );
 }
