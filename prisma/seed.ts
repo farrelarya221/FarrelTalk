@@ -338,136 +338,143 @@ async function seedPack(pack: LanguagePackSeed) {
 }
 
 async function seedAll() {
-  console.log("Memulai seed komprehensif Merantalk 6 Bahasa (100% Gratis)...");
+  const tailOnly = process.argv.includes("--tail-only");
+  if (tailOnly) {
+    console.log(
+      "Mode --tail-only: melanjutkan tahap akhir (Daily Quests, Achievements, Akun Demo)..."
+    );
+  } else {
+    console.log("Memulai seed komprehensif Merantalk 6 Bahasa (100% Gratis)...");
 
-  // 1. Seed 6 Bahasa Resmi
-  const languages = [
-    {
-      code: "ko",
-      name: "Bahasa Korea",
-      nativeName: "한국어",
-      certName: "TOPIK I-II & EPS-TOPIK",
-      scriptRoute: "/hangul",
-      accentColor: "#0284C7",
-    },
-    {
-      code: "ja",
-      name: "Bahasa Jepang",
-      nativeName: "日本語",
-      certName: "JLPT N5 - N1",
-      scriptRoute: "/kana",
-      accentColor: "#E11D48",
-    },
-    {
-      code: "en",
-      name: "Bahasa Inggris (US)",
-      nativeName: "English",
-      certName: "CEFR A1-C2 / TOEFL iBT",
-      scriptRoute: "/alfabet/en",
-      accentColor: "#2563EB",
-    },
-    {
-      code: "de",
-      name: "Bahasa Jerman",
-      nativeName: "Deutsch",
-      certName: "CEFR A1-C2 / Goethe-Zertifikat",
-      scriptRoute: "/alfabet/de",
-      accentColor: "#D97706",
-    },
-    {
-      code: "fr",
-      name: "Bahasa Prancis",
-      nativeName: "Français",
-      certName: "CEFR A1-C2 / DELF-DALF",
-      scriptRoute: "/alfabet/fr",
-      accentColor: "#4F46E5",
-    },
-    {
-      code: "zh",
-      name: "Bahasa Mandarin",
-      nativeName: "中文",
-      certName: "HSK 1 - HSK 6",
-      scriptRoute: "/pinyin",
-      accentColor: "#DC2626",
-    },
-  ];
-
-  for (const lang of languages) {
-    await prisma.language.upsert({
-      where: { code: lang.code },
-      update: lang,
-      create: { ...lang, isActive: true },
-    });
-  }
-
-  // 2. Bersihkan slug grammar placeholder lama agar tidak terjadi duplikasi topik
-  await prisma.grammarPoint.deleteMany({
-    where: {
-      slug: {
-        in: ["en-a1-present-simple", "de-a1-verb-position", "fr-a1-etre"],
+    // 1. Seed 6 Bahasa Resmi
+    const languages = [
+      {
+        code: "ko",
+        name: "Bahasa Korea",
+        nativeName: "한국어",
+        certName: "TOPIK I-II & EPS-TOPIK",
+        scriptRoute: "/hangul",
+        accentColor: "#0284C7",
       },
-    },
-  });
-
-  // 3. Seed 92 Karakter Kana (46 Hiragana + 46 Katakana) untuk Bahasa Jepang
-  console.log("→ Menyemai 92 karakter Kana Jepang (46 Hiragana + 46 Katakana)...");
-  for (const k of JAPANESE_92_KANA) {
-    await prisma.scriptCharacter.upsert({
-      where: { languageCode_glyph: { languageCode: "ja", glyph: k.glyph } },
-      update: {
-        category: k.category,
-        name: k.name,
-        romanization: k.romanization,
-        ipa: k.ipa,
-        pronunciationTip: k.pronunciationTip,
-        strokeOrderJson: { count: k.strokeCount },
-        order: k.order,
+      {
+        code: "ja",
+        name: "Bahasa Jepang",
+        nativeName: "日本語",
+        certName: "JLPT N5 - N1",
+        scriptRoute: "/kana",
+        accentColor: "#E11D48",
       },
-      create: {
-        languageCode: "ja",
-        category: k.category,
-        glyph: k.glyph,
-        name: k.name,
-        romanization: k.romanization,
-        ipa: k.ipa,
-        pronunciationTip: k.pronunciationTip,
-        strokeOrderJson: { count: k.strokeCount },
-        order: k.order,
+      {
+        code: "en",
+        name: "Bahasa Inggris (US)",
+        nativeName: "English",
+        certName: "CEFR A1-C2 / TOEFL iBT",
+        scriptRoute: "/alfabet/en",
+        accentColor: "#2563EB",
+      },
+      {
+        code: "de",
+        name: "Bahasa Jerman",
+        nativeName: "Deutsch",
+        certName: "CEFR A1-C2 / Goethe-Zertifikat",
+        scriptRoute: "/alfabet/de",
+        accentColor: "#D97706",
+      },
+      {
+        code: "fr",
+        name: "Bahasa Prancis",
+        nativeName: "Français",
+        certName: "CEFR A1-C2 / DELF-DALF",
+        scriptRoute: "/alfabet/fr",
+        accentColor: "#4F46E5",
+      },
+      {
+        code: "zh",
+        name: "Bahasa Mandarin",
+        nativeName: "中文",
+        certName: "HSK 1 - HSK 6",
+        scriptRoute: "/pinyin",
+        accentColor: "#DC2626",
+      },
+    ];
+
+    for (const lang of languages) {
+      await prisma.language.upsert({
+        where: { code: lang.code },
+        update: lang,
+        create: { ...lang, isActive: true },
+      });
+    }
+
+    // 2. Bersihkan slug grammar placeholder lama agar tidak terjadi duplikasi topik
+    await prisma.grammarPoint.deleteMany({
+      where: {
+        slug: {
+          in: ["en-a1-present-simple", "de-a1-verb-position", "fr-a1-etre"],
+        },
       },
     });
-  }
 
-  // 4. Seed 47 Konsonan Awal & Vokal Akhir Pinyin untuk Bahasa Mandarin
-  console.log("→ Menyemai 47 Pinyin Mandarin (23 Initials + 24 Finals)...");
-  for (const p of MANDARIN_47_PINYIN) {
-    await prisma.scriptCharacter.upsert({
-      where: { languageCode_glyph: { languageCode: "zh", glyph: p.glyph } },
-      update: {
-        category: p.category,
-        name: p.name,
-        romanization: p.romanization,
-        ipa: p.ipa,
-        pronunciationTip: p.pronunciationTip,
-        strokeOrderJson: { count: p.strokeCount },
-        order: p.order,
-      },
-      create: {
-        languageCode: "zh",
-        category: p.category,
-        glyph: p.glyph,
-        name: p.name,
-        romanization: p.romanization,
-        ipa: p.ipa,
-        pronunciationTip: p.pronunciationTip,
-        strokeOrderJson: { count: p.strokeCount },
-        order: p.order,
-      },
-    });
-  }
+    // 3. Seed 92 Karakter Kana (46 Hiragana + 46 Katakana) untuk Bahasa Jepang
+    console.log("→ Menyemai 92 karakter Kana Jepang (46 Hiragana + 46 Katakana)...");
+    for (const k of JAPANESE_92_KANA) {
+      await prisma.scriptCharacter.upsert({
+        where: { languageCode_glyph: { languageCode: "ja", glyph: k.glyph } },
+        update: {
+          category: k.category,
+          name: k.name,
+          romanization: k.romanization,
+          ipa: k.ipa,
+          pronunciationTip: k.pronunciationTip,
+          strokeOrderJson: { count: k.strokeCount },
+          order: k.order,
+        },
+        create: {
+          languageCode: "ja",
+          category: k.category,
+          glyph: k.glyph,
+          name: k.name,
+          romanization: k.romanization,
+          ipa: k.ipa,
+          pronunciationTip: k.pronunciationTip,
+          strokeOrderJson: { count: k.strokeCount },
+          order: k.order,
+        },
+      });
+    }
 
-  // 5. Seed seluruh 6 paket bahasa (Level, Unit, Lesson, Exercise, Grammar, Flashcards, CBT Exam)
-  for (const pack of ALL_PACKS) {
-    await seedPack(pack);
+    // 4. Seed 47 Konsonan Awal & Vokal Akhir Pinyin untuk Bahasa Mandarin
+    console.log("→ Menyemai 47 Pinyin Mandarin (23 Initials + 24 Finals)...");
+    for (const p of MANDARIN_47_PINYIN) {
+      await prisma.scriptCharacter.upsert({
+        where: { languageCode_glyph: { languageCode: "zh", glyph: p.glyph } },
+        update: {
+          category: p.category,
+          name: p.name,
+          romanization: p.romanization,
+          ipa: p.ipa,
+          pronunciationTip: p.pronunciationTip,
+          strokeOrderJson: { count: p.strokeCount },
+          order: p.order,
+        },
+        create: {
+          languageCode: "zh",
+          category: p.category,
+          glyph: p.glyph,
+          name: p.name,
+          romanization: p.romanization,
+          ipa: p.ipa,
+          pronunciationTip: p.pronunciationTip,
+          strokeOrderJson: { count: p.strokeCount },
+          order: p.order,
+        },
+      });
+    }
+
+    // 5. Seed seluruh 6 paket bahasa (Level, Unit, Lesson, Exercise, Grammar, Flashcards, CBT Exam)
+    for (const pack of ALL_PACKS) {
+      await seedPack(pack);
+    }
   }
 
   // 6. Seed 3 Daily Quests wajib (XP + Gems)
